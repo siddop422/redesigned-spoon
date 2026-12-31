@@ -37,7 +37,8 @@ jobs:
           Write-Host "Building $($cpp.FullName)"
           $sourceText = Get-Content $cpp.FullName -Raw
           $lines = Get-Content $cpp.FullName
-          foreach ($range in @(@(195,220), @(265,290), @(630,$lines.Count))) {
+          Write-Host ("Brace counts: open={0}, close={1}" -f ([regex]::Matches($sourceText, '\{').Count), ([regex]::Matches($sourceText, '\}').Count))
+          foreach ($range in @(@(1,90), @(130,160), @(220,280), @(300,330), @(400,430), @(570,$lines.Count))) {
             Write-Host "---- Source lines $($range[0])-$($range[1]) ----"
             for ($i = $range[0]; $i -le [Math]::Min($range[1], $lines.Count); $i++) {
               Write-Host ("{0}: {1}" -f $i, $lines[$i - 1])

@@ -23,39 +23,42 @@ jobs:
         with:
           arch: x64
 
-      - name: Extract and build executable
+      - name: Extract, repair source and compile
         shell: pwsh
         run: |
-          if (!(Test-Path "PlaneCrashSurvival.zip")) {
-            throw "PlaneCrashSurvival.zip was not found in the repository."
-          }
+          $ErrorActionPreference = "Stop"
           Expand-Archive -Path "PlaneCrashSurvival.zip" -DestinationPath "source" -Force
           $cpp = Get-ChildItem "source" -Recurse -Filter "*.cpp" | Select-Object -First 1
-          if (!$cpp) {
-            throw "No C++ source file was found in PlaneCrashSurvival.zip."
+          if (!$cpp) { throw "No C++ source file was found in PlaneCrashSurvival.zip." }
+
+          $lines = [System.Collections.Generic.List[string]]::new()
+          Get-Content -Path $cpp.FullName | ForEach-Object { [void]$lines.Add($_) }
+
+          # The source uses -= and *= on V3 but does not define those operators.
+          $vectorLine = $lines[28]
+          if ($vectorLine -notmatch 'operator\+=') { throw "Could not find the V3 operator declaration at line 29." }
+          $vectorLine = $vectorLine.Replace(
+            'return *this;}',
+            'return *this;} V3& operator-=(V3 o){x-=o.x;y-=o.y;z-=o.z;return *this;} V3& operator*=(float s){x*=s;y*=s;z*=s;return *this;}'
+          )
+          $lines[28] = $vectorLine
+
+          # An extra closing brace after the extinguisher spray block ends update() early.
+          if ($lines.Count -le 274 -or $lines[274].Trim() -ne '}') {
+            throw "Expected the stray closing brace at source line 275; source layout has changed."
           }
-          Write-Host "Building $($cpp.FullName)"
+          [void]$lines.RemoveAt(274)
+          [System.IO.File]::WriteAllLines($cpp.FullName, $lines, [System.Text.UTF8Encoding]::new($false))
+
           $sourceText = Get-Content $cpp.FullName -Raw
-          $lines = Get-Content $cpp.FullName
-          Write-Host ("Brace counts: open={0}, close={1}" -f ([regex]::Matches($sourceText, '\{').Count), ([regex]::Matches($sourceText, '\}').Count))
-          foreach ($range in @(@(1,90), @(130,160), @(220,280), @(300,330), @(400,430), @(570,$lines.Count))) {
-            Write-Host "---- Source lines $($range[0])-$($range[1]) ----"
-            for ($i = $range[0]; $i -le [Math]::Min($range[1], $lines.Count); $i++) {
-              Write-Host ("{0}: {1}" -f $i, $lines[$i - 1])
-            }
-          }
           $libs = @("user32.lib", "gdi32.lib", "winmm.lib", "opengl32.lib")
           if ($sourceText -match '(?m)\bWinMain\s*\(' -and $sourceText -notmatch '(?m)\bmain\s*\(') {
             cl /nologo /O2 /EHsc /std:c++17 /D_CRT_SECURE_NO_WARNINGS $cpp.FullName /Fe:PlaneCrashSurvival.exe /link /SUBSYSTEM:WINDOWS $libs
           } else {
             cl /nologo /O2 /EHsc /std:c++17 /D_CRT_SECURE_NO_WARNINGS $cpp.FullName /Fe:PlaneCrashSurvival.exe $libs
           }
-          if ($LASTEXITCODE -ne 0) {
-            throw "MSVC compilation failed with exit code $LASTEXITCODE."
-          }
-          if (!(Test-Path "PlaneCrashSurvival.exe")) {
-            throw "The compiler finished but did not produce PlaneCrashSurvival.exe."
-          }
+          if ($LASTEXITCODE -ne 0) { throw "MSVC compilation failed with exit code $LASTEXITCODE." }
+          if (!(Test-Path "PlaneCrashSurvival.exe")) { throw "PlaneCrashSurvival.exe was not produced." }
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4

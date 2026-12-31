@@ -13,6 +13,7 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout Gemini Built 1 source bundle
         uses: actions/checkout@v4
@@ -48,41 +49,36 @@ jobs:
           }
           Write-Host "Reconstructed and extracted the uploaded source ZIP successfully."
 
-      - name: Bootstrap vcpkg and install static GLFW
+      - name: Install MinGW-w64 and GLFW
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-glfw
+
+      - name: Compile Gemini Built 1.exe
+        shell: msys2 {0}
+        run: |
+          cd "$GITHUB_WORKSPACE/source/airplane_breakup_cpp"
+          echo "Using compiler:"
+          g++ --version
+          echo "GLFW libraries:"
+          ls /mingw64/lib/libglfw*
+          g++ -std=c++17 -O2 -DNDEBUG -Isrc src/main.cpp -o "$GITHUB_WORKSPACE/Gemini Built 1.exe" -Wl,-Bstatic -lglfw3 -Wl,-Bdynamic -lopengl32 -lgdi32 -luser32 -lshell32 -lwinmm -static-libgcc -static-libstdc++
+
+      - name: Verify and package
         shell: pwsh
         run: |
-          git clone https://github.com/microsoft/vcpkg.git vcpkg
-          if ($LASTEXITCODE -ne 0) { throw "Could not clone vcpkg." }
-          & ".\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
-          if ($LASTEXITCODE -ne 0) { throw "Could not bootstrap vcpkg." }
-          $vcpkgRoot = Join-Path $PWD "vcpkg"
-          & "$vcpkgRoot/vcpkg.exe" install glfw3:x64-windows-static
-          if ($LASTEXITCODE -ne 0) { throw "vcpkg GLFW installation failed." }
-          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
-
-      - name: Configure and compile release executable
-        shell: pwsh
-        run: |
-          cmake -S "source/airplane_breakup_cpp" -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
-
-          cmake --build build --config Release --parallel
-          if ($LASTEXITCODE -ne 0) { throw "C++ compilation failed." }
-
-          $builtExe = "build/Release/airplane_breakup.exe"
-          if (!(Test-Path $builtExe)) { throw "CMake did not produce $builtExe." }
-          Copy-Item $builtExe "Gemini Built 1.exe" -Force
-          if ((Get-Item "Gemini Built 1.exe").Length -lt 50000) {
-            throw "The generated executable is unexpectedly small."
+          if (!(Test-Path "Gemini Built 1.exe")) {
+            throw "Compilation did not produce Gemini Built 1.exe."
           }
-
-      - name: Package executable and README
-        shell: pwsh
-        run: |
+          $size = (Get-Item "Gemini Built 1.exe").Length
+          if ($size -lt 50000) { throw "The generated EXE is unexpectedly small ($size bytes)." }
           New-Item -ItemType Directory -Force "Gemini-Built-1" | Out-Null
           Copy-Item "Gemini Built 1.exe" "Gemini-Built-1/"
           Copy-Item "source/airplane_breakup_cpp/README.md" "Gemini-Built-1/README.txt"
           Compress-Archive -Path "Gemini-Built-1/*" -DestinationPath "Gemini Built 1-Windows-x64.zip" -Force
+          Write-Host "EXE size: $size bytes"
 
       - name: Upload Windows build
         uses: actions/upload-artifact@v4

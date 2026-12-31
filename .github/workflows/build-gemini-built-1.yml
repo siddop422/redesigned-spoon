@@ -48,13 +48,14 @@ jobs:
           }
           Write-Host "Reconstructed and extracted the uploaded source ZIP successfully."
 
-      - name: Install static GLFW with vcpkg
+      - name: Bootstrap vcpkg and install static GLFW
         shell: pwsh
         run: |
-          $vcpkgRoot = $env:VCPKG_ROOT
-          if (!$vcpkgRoot -or !(Test-Path "$vcpkgRoot/vcpkg.exe")) {
-            throw "vcpkg.exe was not found in VCPKG_ROOT on this runner."
-          }
+          git clone https://github.com/microsoft/vcpkg.git vcpkg
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone vcpkg." }
+          & ".\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw "Could not bootstrap vcpkg." }
+          $vcpkgRoot = Join-Path $PWD "vcpkg"
           & "$vcpkgRoot/vcpkg.exe" install glfw3:x64-windows-static
           if ($LASTEXITCODE -ne 0) { throw "vcpkg GLFW installation failed." }
           "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append

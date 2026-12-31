@@ -1,0 +1,100 @@
+name: Build Gemini Built 1 v2 (Windows)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-gemini-built-1-v2.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout GeminiBuilt1.zip source bundle
+        uses: actions/checkout@v4
+        with:
+          ref: gemini-built-1-v2
+          path: gemini-source
+
+      - name: Reconstruct and extract uploaded ZIP
+        shell: pwsh
+        run: |
+          $parts = @(
+            "part-0.txt",
+            "part-1.txt",
+            "part-2.txt",
+            "part-3.txt",
+            "part-4.txt",
+            "part-5.txt",
+            "part-6.txt",
+            "part-7.txt",
+            "part-8.txt",
+            "part-9.txt"
+          )
+          $base64 = ""
+          foreach ($part in $parts) {
+            $path = "gemini-source/gemini-built-1-v2/input/$part"
+            if (!(Test-Path $path)) { throw "Missing uploaded ZIP segment: $path" }
+            $base64 += (Get-Content -Path $path -Raw).Trim()
+          }
+          $bytes = [Convert]::FromBase64String($base64)
+          if ($bytes.Length -ne 51054) {
+            throw "Rebuilt ZIP size mismatch: expected 51054 bytes, got $($bytes.Length)."
+          }
+          [IO.File]::WriteAllBytes("GeminiBuilt1.zip", $bytes)
+          Expand-Archive -Path "GeminiBuilt1.zip" -DestinationPath "source" -Force
+          if (!(Test-Path "source/gemini_built_1/CMakeLists.txt")) {
+            throw "The uploaded ZIP is missing gemini_built_1/CMakeLists.txt."
+          }
+          Write-Host "Verified and extracted the newly uploaded GeminiBuilt1.zip."
+
+      - name: Bootstrap vcpkg and install static GLFW
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git vcpkg
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone vcpkg." }
+          & ".\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw "Could not bootstrap vcpkg." }
+          $vcpkgRoot = Join-Path $PWD "vcpkg"
+          & "$vcpkgRoot\vcpkg.exe" install glfw3:x64-windows-static
+          if ($LASTEXITCODE -ne 0) { throw "Static GLFW installation failed." }
+          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure and compile Gemini Built 1 v2
+        shell: pwsh
+        run: |
+          cmake -S "source/gemini_built_1" -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
+
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "C++ compilation failed." }
+
+          $builtExe = "build/Release/gemini_built_1.exe"
+          if (!(Test-Path $builtExe)) { throw "CMake did not produce $builtExe." }
+          Copy-Item $builtExe "Gemini Built 1 v2.exe" -Force
+          $size = (Get-Item "Gemini Built 1 v2.exe").Length
+          if ($size -lt 50000) { throw "The generated EXE is unexpectedly small ($size bytes)." }
+          Write-Host "Generated Gemini Built 1 v2.exe ($size bytes)."
+
+      - name: Package executable and README
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "Gemini-Built-1-v2" | Out-Null
+          Copy-Item "Gemini Built 1 v2.exe" "Gemini-Built-1-v2/"
+          Copy-Item "source/gemini_built_1/README.md" "Gemini-Built-1-v2/README.txt"
+          Compress-Archive -Path "Gemini-Built-1-v2/*" -DestinationPath "Gemini Built 1 v2-Windows-x64.zip" -Force
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gemini-Built-1-v2-Windows-x64
+          path: |
+            Gemini Built 1 v2.exe
+            Gemini Built 1 v2-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14

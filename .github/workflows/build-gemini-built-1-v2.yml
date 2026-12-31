@@ -36,12 +36,29 @@ jobs:
             "part-8.txt",
             "part-9.txt"
           )
+          $expectedHashes = @(
+            "501c4e52bf720eed28eca43da3194314022d47cf3f47120997b424d4692699d9",
+            "16d98254f445dec778da3a4c146c52aa338b89fab9efabdd1ffa91b08aabeabc",
+            "3e11d50c0b4820786a686ffd511e56dcfb94e23920458ff41b09b1976bb8b41e",
+            "3a978715018e8f79fea8b7b796b8ab759af9aebac4a6c0eea2fb3476193776c4",
+            "1325d8f5d6a1632eccea186736dada9fa50ade4bf36bb5c371c646c90ca88937",
+            "232292a75e21f2943ad994d34a691703f84e8c9581a63d0114bcf5079e1bfc12",
+            "379f7a2d4a9092de0a9263a15e5072fe1ddb6b020bd5d6602998c7e4fa0bde66",
+            "1bcb9765295253a5b2d2f3bf702bc7621b8ef66ce2620c09546dd08efb482909",
+            "43a597dc49b77895c112daaf65e96adefeb6945c9b1e76340e6ca4ccb5369a2a",
+            "fb0d5ee8e1917b1eab21801ed186b9383e8873c01c3e35a9f3077219aa811ff2"
+          )
           $base64 = ""
-          foreach ($part in $parts) {
-            $path = "gemini-source/gemini-built-1-v2/input/$part"
+          $badParts = @()
+          for ($i = 0; $i -lt $parts.Count; $i++) {
+            $path = "gemini-source/gemini-built-1-v2/input/$($parts[$i])"
             if (!(Test-Path $path)) { throw "Missing uploaded ZIP segment: $path" }
-            $base64 += (Get-Content -Path $path -Raw).Trim()
+            $segment = (Get-Content -Path $path -Raw).Trim()
+            $segmentHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($segment))).ToLowerInvariant()
+            if ($segmentHash -ne $expectedHashes[$i]) { $badParts += "$($parts[$i]) expected=$($expectedHashes[$i]) actual=$segmentHash" }
+            $base64 += $segment
           }
+          if ($badParts.Count -gt 0) { throw ("Archive segment hash mismatch: " + ($badParts -join "; ")) }
           $bytes = [Convert]::FromBase64String($base64)
           if ($bytes.Length -ne 51054) {
             throw "Rebuilt ZIP size mismatch: expected 51054 bytes, got $($bytes.Length)."

@@ -36,9 +36,14 @@ jobs:
           }
           Write-Host "Building $($cpp.FullName)"
           $sourceText = Get-Content $cpp.FullName -Raw
-          Write-Host "Detected include directives:"
-          Select-String -Path $cpp.FullName -Pattern '^\s*#\s*include' | ForEach-Object { Write-Host $_.Line }
-          $libs = @("user32.lib", "gdi32.lib", "winmm.lib")
+          $lines = Get-Content $cpp.FullName
+          foreach ($range in @(@(195,220), @(265,290), @(630,$lines.Count))) {
+            Write-Host "---- Source lines $($range[0])-$($range[1]) ----"
+            for ($i = $range[0]; $i -le [Math]::Min($range[1], $lines.Count); $i++) {
+              Write-Host ("{0}: {1}" -f $i, $lines[$i - 1])
+            }
+          }
+          $libs = @("user32.lib", "gdi32.lib", "winmm.lib", "opengl32.lib")
           if ($sourceText -match '(?m)\bWinMain\s*\(' -and $sourceText -notmatch '(?m)\bmain\s*\(') {
             cl /nologo /O2 /EHsc /std:c++17 /D_CRT_SECURE_NO_WARNINGS $cpp.FullName /Fe:PlaneCrashSurvival.exe /link /SUBSYSTEM:WINDOWS $libs
           } else {

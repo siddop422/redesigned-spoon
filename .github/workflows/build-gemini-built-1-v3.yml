@@ -1,0 +1,118 @@
+name: Build Gemini Built 1 v3 (Windows)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-gemini-built-1-v3.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout uploaded source archive segments
+        uses: actions/checkout@v4
+        with:
+          ref: gemini-built-1-v3
+          path: gemini-source
+
+      - name: Reconstruct and verify uploaded ZIP
+        shell: pwsh
+        run: |
+          $parts = @(
+            "part-0.txt",
+            "part-1.txt",
+            "part-2.txt",
+            "part-3.txt",
+            "part-4.txt",
+            "part-5.txt",
+            "part-6.txt",
+            "part-7a.txt",
+            "part-7b.txt",
+            "part-8.txt"
+          )
+          $expectedHashes = @(
+            "b812a15c098967844a278f2cf3e295549149ad1a4f572e2882a00e111852c721",
+            "7ccd6deec0e00172e6288e625add895032237aa3960a9643bfdf0d5c1a620d14",
+            "55a1bfbdca55ceb0a3606cc178f3a4019cfcd75b17e91df51abb0c8db8b17cb9",
+            "41dacefae73512c86369423b7298a0e62761dc42eb5bc8896312f1c95dc5ea69",
+            "db3dc99d8b4107f5a10a96ba9ac1a78c3b9f3827c379b90685312e38c89899d9",
+            "a8b1f9af5b6ba72f3efa544242a90c329ecfa36761999b7ee7b02e592cbbfb6a",
+            "46f3c16c249cf33cb05ab921efac5bf61121002dcfaba3114d8cb4916101ca7e",
+            "c4b6f0806cbf7ac904fc9c75eb3b112cf8ea79822991e860f0de7c705185eabf",
+            "767c60a00029116f0fe80c47e6229dd245893c483d928b4d5bf945830c72b3a9",
+            "5349df21debbeb90693a9e0e7c760b1973b67b75571ebf04183fcdf7d56a3d2c"
+          )
+          $base64 = ""
+          for ($i = 0; $i -lt $parts.Count; $i++) {
+            $path = "gemini-source/gemini-built-1-v3/input/$($parts[$i])"
+            if (!(Test-Path $path)) { throw "Missing uploaded ZIP segment: $path" }
+            $segment = (Get-Content -Path $path -Raw).Trim()
+            $segmentHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($segment))).ToLowerInvariant()
+            if ($segmentHash -ne $expectedHashes[$i]) {
+              throw "Segment hash mismatch for $($parts[$i]): expected $($expectedHashes[$i]), got $segmentHash"
+            }
+            $base64 += $segment
+          }
+          if ($base64.Length -ne 73660) { throw "Base64 length mismatch: got $($base64.Length), expected 73660." }
+          $bytes = [Convert]::FromBase64String($base64)
+          if ($bytes.Length -ne 55243) { throw "Rebuilt ZIP size mismatch: got $($bytes.Length), expected 55243." }
+          [IO.File]::WriteAllBytes("GeminiBuilt1-v3-source.zip", $bytes)
+          $archiveHash = (Get-FileHash "GeminiBuilt1-v3-source.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($archiveHash -ne "6b4d234e1f8abc5a9d6a5417f2acf110f70ade86dedea1a681b1df67f1a4684c") {
+            throw "Reconstructed ZIP checksum mismatch: $archiveHash"
+          }
+          Expand-Archive -Path "GeminiBuilt1-v3-source.zip" -DestinationPath "source" -Force
+          if (!(Test-Path "source/gemini_built_1/CMakeLists.txt")) {
+            throw "The uploaded ZIP is missing gemini_built_1/CMakeLists.txt."
+          }
+          Write-Host "Source archive integrity verified."
+
+      - name: Bootstrap vcpkg and install static GLFW
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg.git vcpkg
+          if ($LASTEXITCODE -ne 0) { throw "Could not clone vcpkg." }
+          & ".\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { throw "Could not bootstrap vcpkg." }
+          $vcpkgRoot = Join-Path $PWD "vcpkg"
+          & "$vcpkgRoot\vcpkg.exe" install glfw3:x64-windows-static
+          if ($LASTEXITCODE -ne 0) { throw "Static GLFW installation failed." }
+          "VCPKG_ROOT=$vcpkgRoot" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Configure and compile Gemini Built 1 v3
+        shell: pwsh
+        run: |
+          cmake -S "source/gemini_built_1" -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { throw "CMake configure failed." }
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw "C++ compilation failed." }
+          $builtExe = "build/Release/gemini_built_1.exe"
+          if (!(Test-Path $builtExe)) { throw "CMake did not produce $builtExe." }
+          Copy-Item $builtExe "Gemini Built 1 v3.exe" -Force
+          $size = (Get-Item "Gemini Built 1 v3.exe").Length
+          if ($size -lt 50000) { throw "Generated EXE is unexpectedly small ($size bytes)." }
+          Write-Host "Generated Gemini Built 1 v3.exe ($size bytes)."
+
+      - name: Package executable and README
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "Gemini-Built-1-v3" | Out-Null
+          Copy-Item "Gemini Built 1 v3.exe" "Gemini-Built-1-v3/"
+          Copy-Item "source/gemini_built_1/README.md" "Gemini-Built-1-v3/README.txt"
+          Compress-Archive -Path "Gemini-Built-1-v3/*" -DestinationPath "Gemini Built 1 v3-Windows-x64.zip" -Force
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gemini-Built-1-v3-Windows-x64
+          path: |
+            Gemini Built 1 v3.exe
+            Gemini Built 1 v3-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14

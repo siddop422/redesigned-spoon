@@ -131,3 +131,5 @@ jobs:
             Gemini Built 1 v2-Windows-x64.zip
           if-no-files-found: error
           retention-days: 14
+
+# Rebuild trigger: refreshed source archive fragment validation.

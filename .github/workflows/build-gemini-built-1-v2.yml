@@ -33,7 +33,13 @@ jobs:
             "part-5.txt",
             "part-6.txt",
             "part-7.txt",
-            "part-8.txt",
+            "part-8a.txt",
+            "part-8b.txt",
+            "part-8c.txt",
+            "part-8d.txt",
+            "part-8e.txt",
+            "part-8f.txt",
+            "part-8g.txt",
             "part-9.txt"
           )
           $expectedHashes = @(
@@ -45,7 +51,13 @@ jobs:
             "232292a75e21f2943ad994d34a691703f84e8c9581a63d0114bcf5079e1bfc12",
             "379f7a2d4a9092de0a9263a15e5072fe1ddb6b020bd5d6602998c7e4fa0bde66",
             "1bcb9765295253a5b2d2f3bf702bc7621b8ef66ce2620c09546dd08efb482909",
-            "43a597dc49b77895c112daaf65e96adefeb6945c9b1e76340e6ca4ccb5369a2a",
+            "595265c0ac5a85dd5e9c2b5156a681dff0db50846bc2d5a67a21082a6dfd431a",
+            "86cfe5f9018cd9cc70b39069695af4d8f93f2ecd8b158ac77dc81ef988100203",
+            "fde0c19e24f35379bc015aaba59982935936239df5051c0d4e1fb9a5fbe2cd20",
+            "ce565edf2abb14005d4b5f743bc87f7a213e061d7ebaee8009bbfd352419a6ce",
+            "4174da2a7ec7d879c03b9ac5e76c0548ac92ebc48475a2800acf73c1fa8c70bb",
+            "625c90086b2cbc97148231c145066a52a539f04d52bb65fc7823e113e51d2899",
+            "b152dc290ac44f40e37c3d8ff8c555499f2ee36e922dd8bbe421b2cc520c119d",
             "fb0d5ee8e1917b1eab21801ed186b9383e8873c01c3e35a9f3077219aa811ff2"
           )
           $base64 = ""

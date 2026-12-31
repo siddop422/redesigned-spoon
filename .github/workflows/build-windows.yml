@@ -1,0 +1,58 @@
+name: Build Plane Crash Survival (Windows)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-windows.yml"
+      - "PlaneCrashSurvival.zip"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout latest source
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Extract and build executable
+        shell: pwsh
+        run: |
+          if (!(Test-Path "PlaneCrashSurvival.zip")) {
+            throw "PlaneCrashSurvival.zip was not found in the repository."
+          }
+          Expand-Archive -Path "PlaneCrashSurvival.zip" -DestinationPath "source" -Force
+          $cpp = Get-ChildItem "source" -Recurse -Filter "*.cpp" | Select-Object -First 1
+          if (!$cpp) {
+            throw "No C++ source file was found in PlaneCrashSurvival.zip."
+          }
+          Write-Host "Building $($cpp.FullName)"
+          $sourceText = Get-Content $cpp.FullName -Raw
+          $libs = @("user32.lib", "gdi32.lib", "winmm.lib")
+          if ($sourceText -match "(?m)\\bWinMain\\s*\\(" -and $sourceText -notmatch "(?m)\\bmain\\s*\\(") {
+            cl /nologo /O2 /EHsc /std:c++17 /D_CRT_SECURE_NO_WARNINGS $cpp.FullName /Fe:PlaneCrashSurvival.exe /link /SUBSYSTEM:WINDOWS $libs
+          } else {
+            cl /nologo /O2 /EHsc /std:c++17 /D_CRT_SECURE_NO_WARNINGS $cpp.FullName /Fe:PlaneCrashSurvival.exe $libs
+          }
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSVC compilation failed with exit code $LASTEXITCODE."
+          }
+          if (!(Test-Path "PlaneCrashSurvival.exe")) {
+            throw "The compiler finished but did not produce PlaneCrashSurvival.exe."
+          }
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: PlaneCrashSurvival-Windows-x64
+          path: PlaneCrashSurvival.exe
+          if-no-files-found: error
+          retention-days: 14
